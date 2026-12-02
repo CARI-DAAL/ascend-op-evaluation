@@ -1,0 +1,51 @@
+# ascend-op-eval service on the A5-29 (Atlas 950PR, x86_64) cann92-base image.
+#
+# The base image carries the working device stack and must not be rebuilt here:
+#   CANN 9.2.0 at /usr/local/Ascend/cann-9.2.0 (Ascend950PR supported)
+#   conda env py311: torch 2.10.0+cpu / torch_npu 2.10.0.post7 /
+#                    triton-ascend 3.6.0+dev20261010220155
+# This overlay only adds the service package and its pure-Python dependencies.
+# Heavy NPU wheels are intentionally never installed or upgraded.
+#
+# Build from the repository root:
+#   docker build -f deploy-950pr/Dockerfile.950pr -t ascend-op-eval:950pr-local .
+
+FROM cann92-base:20261116
+
+ARG PIP_INDEX_URL=""
+ARG PIP_PROXY=""
+
+ENV PYTHON_BIN=/root/miniconda3/envs/py311/bin/python3.11 \
+    PATH=/root/miniconda3/envs/py311/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+    CANN_SET_ENV_PATH=/usr/local/Ascend/ascend-toolkit/set_env.sh \
+    http_proxy=${PIP_PROXY} \
+    https_proxy=${PIP_PROXY} \
+    no_proxy=localhost,127.0.0.1
+
+WORKDIR /opt/ascend-op-eval
+
+COPY packages/ascend-op-eval ./packages/ascend-op-eval
+COPY deploy ./deploy
+
+# Stale duplicate dist-info directories exist in the base env (e.g. two pydantic
+# versions); remove metadata for packages we own before installing exact pins.
+RUN SP=/root/miniconda3/envs/py311/lib/python3.11/site-packages \
+ && find "$SP" -maxdepth 1 -type d \
+      \( -name 'fastapi-*.dist-info' -o -name 'uvicorn-*.dist-info' \
+      -o -name 'redis-*.dist-info' -o -name 'pydantic-*.dist-info' \
+      -o -name 'pydantic_settings-*.dist-info' -o -name 'jsonschema-*.dist-info' \
+      -o -name 'rfc8785-*.dist-info' \) -exec rm -rf '{}' + \
+ && "$PYTHON_BIN" -m pip install --no-cache-dir \
+      ${PIP_INDEX_URL:+--index-url ${PIP_INDEX_URL}} \
+      fastapi==0.139.2 uvicorn==0.51.0 redis==8.0.1 \
+      pydantic==2.13.4 pydantic-settings==2.14.2 \
+      rfc8785==0.1.4 jsonschema==4.26.0 \
+      pandas pyyaml setproctitle==1.3.7 \
+ && "$PYTHON_BIN" -m pip install --no-cache-dir --no-deps ./packages/ascend-op-eval
+
+COPY deploy/images/entrypoint.sh /usr/local/bin/entrypoint.sh
+RUN chmod 755 /usr/local/bin/entrypoint.sh \
+ && TORCH_DEVICE_BACKEND_AUTOLOAD=0 "$PYTHON_BIN" -c "import ascend_op_eval, torch, importlib.metadata as md; \
+print('overlay ok:', md.version('ascend-op-eval'), 'torch', torch.__version__, \
+'torch_npu', md.version('torch_npu'), 'triton-ascend', md.version('triton-ascend')); \
+assert torch.__version__.startswith('2.10'), torch.__version__"
