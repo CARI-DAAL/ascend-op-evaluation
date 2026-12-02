@@ -31,7 +31,7 @@ The service does not import submitted code to read its descriptor.
 | Submit method and parameters | `POST /method-evaluations` |
 | Recover execution/progress | `GET /evaluations/{id}`, `GET /evaluations/{id}/progress` |
 | Request cancellation | `POST /evaluations/{id}/cancel` |
-| Read an output artifact | `GET /evaluations/{id}/artifacts/{name}` |
+| Read an output artifact by name or immutable content reference | `GET /evaluations/{id}/artifacts/{name}`, `GET /evaluations/{id}/artifacts-by-ref/{artifact_ref}` |
 | Export frozen admitted materials | `GET /evaluations/{id}/method-materials` |
 
 All routes require the caller capability. Method aliases and artifacts are scoped
@@ -136,7 +136,9 @@ including packages, input artifacts and aliases. Operators can configure
 `ASCEND_OP_EVAL_METHOD_REGISTRY_MAX_RECORDS`; reuploading existing bytes does not
 double-charge storage. Frozen admitted materials remain readable through the
 evaluation handle for its retention window, even when a registry entry expires.
-Output artifacts belong to the execution's retained evidence. To use one as a
+Output artifacts belong to the execution's retained evidence. Use
+`output-ref ev_EVALUATION_ID sha256:DIGEST --output FILE` to download the matching
+bytes under the same caller visibility, attempt fence and retention as named outputs. To use one as a
 later method input, download it and register those bytes with artifact-upload;
 the service verifies the same content digest. An output ref is not automatically
 a global input-registry entry.

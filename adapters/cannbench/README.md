@@ -7,4 +7,5 @@ packages through `ascend-op-eval methods`.
 
 See [bundle documentation](src/ascend_op_eval_adapter_cannbench/bundle/README.md)
 for exact upstream provenance, CPU qualification and NPU qualification gaps.
-The examples path links to this canonical bundle; the service never imports it.
+The 910C softmax harness pins framework 1.0.0 and task data 2.1.0.
+The separate CPU checker and measurement examples retain their older pins.

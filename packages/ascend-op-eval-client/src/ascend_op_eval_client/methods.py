@@ -301,6 +301,7 @@ def arguments(argv):
         "cancel",
         "recover",
         "output",
+        "output-ref",
         "materials",
         "runtimes",
     ]:
@@ -345,7 +346,9 @@ def arguments(argv):
             sub.add_argument("evaluation_id")
             if name == "output":
                 sub.add_argument("name")
-            if name in {"output", "materials"}:
+            if name == "output-ref":
+                sub.add_argument("artifact_ref")
+            if name in {"output", "output-ref", "materials"}:
                 sub.add_argument("--output", type=Path, required=True)
     return parser.parse_args(argv)
 
@@ -414,17 +417,17 @@ def execute(args):
         if verify_artifact(artifact) != raw:
             raise ClientError("INVALID_ARTIFACT", "upload response differs from supplied bytes")
         return {key: value for key, value in artifact.items() if key != "content_base64"}
-    if args.command in {"artifact-get", "output"}:
-        path = (
-            "/method-artifacts/" + reference(args.artifact_ref)
-            if args.command == "artifact-get"
-            else "/evaluations/"
-            + evaluation_id(args.evaluation_id)
-            + "/artifacts/"
-            + urllib.parse.quote(str(safe_name(args.name)), safe="")
-        )
+    if args.command in {"artifact-get", "output", "output-ref"}:
+        if args.command == "artifact-get":
+            path = "/method-artifacts/" + reference(args.artifact_ref)
+        else:
+            base = "/evaluations/" + evaluation_id(args.evaluation_id)
+            if args.command == "output-ref":
+                path = base + "/artifacts-by-ref/" + reference(args.artifact_ref)
+            else:
+                path = base + "/artifacts/" + urllib.parse.quote(str(safe_name(args.name)), safe="")
         artifact = client.request("GET", path)[1]
-        if args.command == "artifact-get" and artifact.get("artifact_ref") != args.artifact_ref:
+        if args.command != "output" and artifact.get("artifact_ref") != args.artifact_ref:
             raise ClientError("INVALID_ARTIFACT", "service returned a different artifact")
         write_private(args.output, verify_artifact(artifact))
         return {key: value for key, value in artifact.items() if key != "content_base64"}

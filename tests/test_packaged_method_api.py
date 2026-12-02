@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 import pytest
-from test_api import trial_headers
+from test_api import TRIAL_TOKEN_2, trial_headers
 from test_compile_check import app_with_precheck, cpu_worker
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -92,6 +92,10 @@ async def test_pinned_examples_execute_as_methods_over_public_api(
         )
         assert saved.status_code == 200, saved.text
         assert json.loads(cli.verify_artifact(saved.json())) == data["report"]
+        lookup = submitted.headers["Location"] + "/artifacts-by-ref/" + saved.json()["artifact_ref"]
+        assert (await client.get(lookup, headers=trial_headers())).json() == saved.json()
+        other = {"Authorization": f"Bearer {TRIAL_TOKEN_2}"}
+        assert (await client.get(lookup, headers=other)).status_code == 404
         frozen = await client.get(
             submitted.headers["Location"] + "/method-materials", headers=trial_headers()
         )

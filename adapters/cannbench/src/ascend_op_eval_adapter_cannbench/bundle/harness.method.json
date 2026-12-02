@@ -1,8 +1,8 @@
 {
   "contract_version": "custom-method-v1",
   "descriptor": {
-    "name": "cannbench-public-harness",
-    "version": "1.0.0+f0488d95",
+    "name": "cannbench-softmax-910c",
+    "version": "1.0.0+tasks2.1.0.53ea611a",
     "kind": "harness",
     "entrypoint": "harness:run",
     "parameters_schema": {
@@ -11,25 +11,24 @@
         "execution_mode": {
           "type": "string",
           "enum": [
-            "staged",
-            "single"
+            "staged"
           ],
           "default": "staged"
         },
         "operator": {
-          "type": [
-            "string",
-            "null"
+          "type": "string",
+          "enum": [
+            "Softmax"
           ],
-          "maxLength": 128,
-          "default": null
+          "default": "Softmax"
         },
         "case_id": {
           "type": [
-            "string",
+            "integer",
             "null"
           ],
-          "maxLength": 128,
+          "minimum": 1,
+          "maximum": 20,
           "default": null
         },
         "warmup": {
@@ -93,7 +92,14 @@
         },
         "no_perf": {
           "type": "boolean",
+          "enum": [
+            false
+          ],
           "default": false
+        },
+        "perf_restore_inputs": {
+          "type": "boolean",
+          "default": true
         }
       },
       "additionalProperties": false
@@ -107,28 +113,32 @@
     "output_schema": {
       "type": "object",
       "required": [
-        "completed",
-        "exit_code",
-        "reports",
-        "upstream_revision"
+        "verdict",
+        "method_ref",
+        "candidate_sha256",
+        "upstream_revision",
+        "framework_version",
+        "tasks_version",
+        "hardware",
+        "task_path",
+        "final_sha256"
       ],
       "properties": {
-        "completed": {
-          "type": "boolean"
-        },
-        "exit_code": {
-          "type": "integer"
-        },
-        "reports": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
+        "verdict": {
+          "type": "string",
+          "enum": [
+            "passed",
+            "wrong_answer"
+          ]
         }
       }
     },
     "output_artifacts": {
       "harness.json": {
+        "required": true,
+        "media_type": "application/json"
+      },
+      "final.json": {
         "required": true,
         "media_type": "application/json"
       }
@@ -143,7 +153,8 @@
       ],
       "packages": {
         "torch": "2.10.0",
-        "torch-npu": "2.10.0.post4"
+        "torch-npu": "2.10.0.post4",
+        "triton-ascend": "3.2.1"
       },
       "tools": [
         "bash",

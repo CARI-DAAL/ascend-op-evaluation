@@ -930,7 +930,10 @@ class EvaluationStore:
 
         return self._fenced_write(lease, mutate)
 
-    def method_artifact_visible(self, evaluation_id: str, caller: Caller, name: str):
+    def method_artifact_visible(
+        self, evaluation_id: str, caller: Caller, name: str | None = None, *,
+        artifact_ref: str | None = None,
+    ):
         stored = self._resource_fields(
             evaluation_id, b"owner", b"purpose", b"resource", b"method_artifacts",
             b"attempt_id", b"completed_attempt_id", b"replacement_pending",
@@ -946,6 +949,11 @@ class EvaluationStore:
             ).decode()
             if (not attempt or payload.get("attempt_id") != attempt
                     or stored.get(b"replacement_pending") == b"1"):
+                return None
+            if artifact_ref is not None:
+                for artifact in payload["artifacts"].values():
+                    if artifact["artifact_ref"] == artifact_ref:
+                        return StoredArtifact.model_validate(artifact)
                 return None
             return StoredArtifact.model_validate(payload["artifacts"][name])
         except (ValueError, KeyError, TypeError):

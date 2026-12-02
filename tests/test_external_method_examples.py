@@ -200,12 +200,13 @@ def test_harness_builds_exact_argument_tokens_and_preserves_zero_false(tmp_path)
         tmp_path / "upstream",
         tmp_path / "candidate",
         tmp_path / "reports",
-        "tasks/level1/Exp",
+        "tasks/level2/softmax",
         parameters,
     )
     assert command[:3] == ["python", "-m", "kernel_eval.staged_eval"]
     assert command[command.index("--warmup") + 1] == "0"
     assert command[command.index("--eval-seed") + 1] == "0"
+    assert "--perf-restore-inputs" in command
     assert "--no-perf" not in command
     assert "--no-perf-batch-cases" in command
 
@@ -219,7 +220,12 @@ def test_upstream_archive_uses_pinned_git_bytes_not_dirty_worktree(tmp_path, mon
         "scripts/run.sh",
         "VERSION",
         "LICENSE",
+        "Third_Party_Open_Source_Software_Notice",
         "tasks/metadata/VERSION",
+        "tasks/suite_manifest.json",
+        "requirements.txt",
+        "requirements-triton.txt",
+        "pyproject.toml",
         "tasks/level1/Exp/golden.py",
     ]:
         path = checkout / relative
@@ -250,6 +256,7 @@ def test_upstream_archive_uses_pinned_git_bytes_not_dirty_worktree(tmp_path, mon
     archive = prepare.task_archive(checkout, "tasks/level1/Exp")
     with tarfile.open(fileobj=io.BytesIO(archive), mode="r:gz") as source:
         assert source.extractfile("src/module.py").read() == b"original\n"
+        assert source.extractfile("tasks/suite_manifest.json").read() == b"original\n"
 
 
 def test_harness_pip_installs_only_into_private_python(tmp_path):

@@ -264,7 +264,15 @@ def test_alias_and_artifact_upload_download(tmp_path):
         downloaded, _ = invoke(
             tmp_path, url, "artifact-get", meta["artifact_ref"], "--output", str(output)
         )
-    assert aliased.returncode == uploaded.returncode == downloaded.returncode == 0
+        by_ref, _ = invoke(
+            tmp_path, url, "output-ref", EID, meta["artifact_ref"], "--output", str(output)
+        )
+    assert calls[-1][1] == "/evaluations/" + EID + "/artifacts-by-ref/" + meta[
+        "artifact_ref"
+    ].replace(":", "%3A")
+    assert (
+        aliased.returncode == uploaded.returncode == downloaded.returncode == by_ref.returncode == 0
+    )
     assert json.loads(calls[0][3])["contract_version"] == "custom-method-v1"
     assert json.loads(calls[1][3])["content_base64"] == base64.b64encode(data).decode()
     assert output.read_bytes() == data

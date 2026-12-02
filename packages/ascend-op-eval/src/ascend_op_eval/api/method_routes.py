@@ -25,6 +25,7 @@ from ascend_op_eval.methods.contracts import (
     MethodRuntimesResponse,
     MethodSubmission,
     Name,
+    Ref,
     RegisteredMethod,
     StoredArtifact,
 )
@@ -215,6 +216,22 @@ def cancel_evaluation(
 )
 def evaluation_artifact(evaluation_id: str, name: str, caller: ReadCaller, instance: Instance):
     artifact = instance.store.method_artifact_visible(evaluation_id, caller, name)
+    if artifact is None:
+        raise errors.not_found()
+    return artifact
+
+
+@router.get(
+    "/evaluations/{evaluation_id}/artifacts-by-ref/{artifact_ref}",
+    response_model=StoredArtifact,
+    responses=errors.error_responses(401, 403, 404),
+)
+def evaluation_artifact_by_ref(
+    evaluation_id: str, artifact_ref: Ref, caller: ReadCaller, instance: Instance,
+):
+    artifact = instance.store.method_artifact_visible(
+        evaluation_id, caller, artifact_ref=artifact_ref
+    )
     if artifact is None:
         raise errors.not_found()
     return artifact

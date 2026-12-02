@@ -12,11 +12,13 @@ import subprocess
 import tarfile
 from pathlib import Path, PurePosixPath
 
-REVISION = "f0488d95b4d44a6a0da1b8cd99e91fbd06181962"
+REVISION = "53ea611a1b88da922b82812f2721dd0b2fa33476"
+TASK_PATH = "tasks/level2/softmax"
 CHUNK_BYTES = 512 * 1024
 REQUIRED_RUNTIME_PACKAGES = {
     "torch",
     "torch-npu",
+    "triton-ascend",
     "numpy",
     "PyYAML",
     "scipy",
@@ -43,7 +45,19 @@ def task_archive(upstream, task_path):
     subprocess.run(
         ["git", "-C", str(upstream), "cat-file", "-e", REVISION + "^{commit}"], check=True
     )
-    paths = ["src", "scripts", "VERSION", "LICENSE", "tasks/metadata", task_path]
+    paths = [
+        "src",
+        "scripts",
+        "VERSION",
+        "LICENSE",
+        "Third_Party_Open_Source_Software_Notice",
+        "tasks/metadata",
+        "tasks/suite_manifest.json",
+        "requirements.txt",
+        "requirements-triton.txt",
+        "pyproject.toml",
+        task_path,
+    ]
     listing = subprocess.check_output(
         ["git", "-C", str(upstream), "ls-tree", "-r", "-l", REVISION, "--", *paths], text=True
     )
@@ -59,9 +73,22 @@ def task_archive(upstream, task_path):
     if total > 64 * 1024 * 1024:
         raise ValueError("selected upstream exceeds expanded limit")
     raw = subprocess.check_output(
-        ["git", "-C", str(upstream), "archive", "--format=tar", REVISION, *paths]
+        [
+            "git",
+            "-C",
+            str(upstream),
+            "-c",
+            "tar.umask=0002",
+            "archive",
+            "--format=tar",
+            REVISION,
+            *paths,
+        ]
     )
-    data = gzip.compress(raw, mtime=0)
+    output = io.BytesIO()
+    with gzip.GzipFile(fileobj=output, mode="wb", compresslevel=9, mtime=0) as compressed:
+        compressed.write(raw)
+    data = output.getvalue()
     if len(data) > 8 * CHUNK_BYTES:
         raise ValueError(
             "task archive exceeds eight dependency chunks; select a smaller explicit task scope"
@@ -113,12 +140,11 @@ def candidate_archive(root, files):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--upstream", type=Path, required=True)
-    parser.add_argument("--task-path", required=True)
-    parser.add_argument("--candidate", type=Path, required=True)
+    parser.add_argument("--task-path", choices=[TASK_PATH], default=TASK_PATH)
+    parser.add_argument("--candidate", type=Path)
     parser.add_argument(
         "--candidate-files",
         type=Path,
-        required=True,
         help="JSON list of relative files to include; never executes build.sh",
     )
     parser.add_argument("--output", type=Path, required=True)
@@ -128,9 +154,7 @@ def main():
         required=True,
         help="JSON map of exact distributions in the chosen worker runtime",
     )
-    parser.add_argument(
-        "--npu-arch", choices=("ascend910b", "ascend910_93", "ascend950"), required=True
-    )
+    parser.add_argument("--npu-arch", choices=["ascend910_93"], default="ascend910_93")
     args = parser.parse_args()
     packages = json.loads(args.runtime_packages.read_text())
     if (
@@ -140,8 +164,34 @@ def main():
         or any(not isinstance(version, str) or not version for version in packages.values())
     ):
         raise ValueError("runtime package lock must name all upstream/build prerequisites exactly")
+    if (args.candidate is None) != (args.candidate_files is None):
+        parser.error("--candidate and --candidate-files must be supplied together")
+    if (
+        packages["torch"] not in {"2.10.0", "2.10.0+cpu"}
+        or packages["torch-npu"] != "2.10.0.post4"
+        or packages["triton-ascend"] != "3.2.1"
+    ):
+        raise ValueError("runtime lock differs from pinned Torch/NPU/Triton requirements")
     archive = task_archive(args.upstream, args.task_path)
-    candidate = candidate_archive(args.candidate, json.loads(args.candidate_files.read_text()))
+    with tarfile.open(fileobj=io.BytesIO(archive), mode="r:gz") as source:
+        versions = [
+            source.extractfile(name).read().decode().splitlines()[0]
+            for name in ("VERSION", "tasks/metadata/VERSION")
+        ]
+        if versions != ["1.0.0", "2.1.0"]:
+            raise ValueError("unexpected framework or task version")
+        task_files = {
+            entry.name: hashlib.sha256(source.extractfile(entry).read()).hexdigest()
+            for entry in source
+            if entry.isfile()
+            and (
+                entry.name.startswith(args.task_path + "/")
+                or entry.name in {"tasks/metadata/910c.json", "tasks/suite_manifest.json"}
+            )
+        }
+    candidate = None
+    if args.candidate:
+        candidate = candidate_archive(args.candidate, json.loads(args.candidate_files.read_text()))
     args.output.mkdir(parents=True, exist_ok=False)
     chunks = []
     for index, start in enumerate(range(0, len(archive), CHUNK_BYTES)):
@@ -151,6 +201,10 @@ def main():
         chunks.append({"name": name, "sha256": hashlib.sha256(data).hexdigest()})
     frozen = {
         "revision": REVISION,
+        "framework_version": versions[0],
+        "tasks_version": versions[1],
+        "hardware": "910c",
+        "task_files_sha256": task_files,
         "task_path": args.task_path,
         "npu_arch": args.npu_arch,
         "chunks": chunks,
@@ -158,7 +212,8 @@ def main():
     }
     (args.output / "upstream.json").write_text(json.dumps(frozen, indent=2) + "\n")
     (args.output / "harness.py").write_bytes(Path(__file__).with_name("harness.py").read_bytes())
-    (args.output / "candidate.tar.gz").write_bytes(candidate)
+    if candidate is not None:
+        (args.output / "candidate.tar.gz").write_bytes(candidate)
     template = json.loads(Path(__file__).with_name("harness.method.json").read_text())
     template["descriptor"]["dependencies"] = {c["name"]: "sha256:" + c["sha256"] for c in chunks}
     template["descriptor"]["requirements"]["packages"] = packages
@@ -170,7 +225,7 @@ def main():
                 "directory": str(args.output),
                 "revision": REVISION,
                 "dependency_files": [c["name"] + ".bin" for c in chunks],
-                "candidate": "candidate.tar.gz",
+                "candidate": "candidate.tar.gz" if candidate is not None else None,
                 "note": "upload dependencies before method",
             }
         )
